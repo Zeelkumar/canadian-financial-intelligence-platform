@@ -1,16 +1,21 @@
 
 import json
 import logging
+import time
 from pathlib import Path
 
 import pandas as pd
-from sqlalchemy import text
+
+from sqlalchemy import MetaData, Table
+from sqlalchemy.dialects.postgresql import insert
 
 from src.database.connection import get_engine
 
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
 PROCESSED_DIR = ROOT_DIR / "data" / "processed"
+
+BATCH_SIZE = 1000
 
 logging.basicConfig(
     level=logging.INFO,
@@ -20,17 +25,82 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+def bulk_upsert(
+    connection,
+    table,
+    records,
+    conflict_columns,
+    update_columns=None,
+    protect_timestamp=False,
+):
+    """Execute efficient multi-row PostgreSQL inserts."""
+
+    if not records:
+        return
+
+    total = len(records)
+
+    for start in range(0, total, BATCH_SIZE):
+
+        batch = records[start:start + BATCH_SIZE]
+
+        statement = insert(table).values(batch)
+
+        if update_columns:
+
+            updates = {
+                column: statement.excluded[column]
+                for column in update_columns
+            }
+
+            if protect_timestamp:
+
+                statement = statement.on_conflict_do_update(
+                    index_elements=conflict_columns,
+                    set_=updates,
+                    where=(
+                        statement.excluded.extracted_at
+                        >= table.c.extracted_at
+                    ),
+                )
+
+            else:
+
+                statement = statement.on_conflict_do_update(
+                    index_elements=conflict_columns,
+                    set_=updates,
+                )
+
+        else:
+
+            statement = statement.on_conflict_do_nothing(
+                index_elements=conflict_columns,
+            )
+
+        connection.execute(statement)
+
+        logger.info(
+            "%s: Processed %s of %s records",
+            table.name,
+            min(start + BATCH_SIZE, total),
+            total,
+        )
+
+
 def load_data():
 
-    logger.info("Starting PostgreSQL data load")
+    start_time = time.monotonic()
+
+    logger.info("Starting optimized PostgreSQL data load")
 
     df = pd.read_csv(
         PROCESSED_DIR / "financial_data.csv"
     )
 
     report = json.loads(
-        (PROCESSED_DIR / "data_quality_report.json")
-        .read_text()
+        (
+            PROCESSED_DIR / "data_quality_report.json"
+        ).read_text()
     )
 
     if df.empty:
@@ -39,7 +109,8 @@ def load_data():
     df["date"] = pd.to_datetime(df["date"])
 
     df["extracted_at"] = pd.to_datetime(
-        df["extracted_at"], utc=True
+        df["extracted_at"],
+        utc=True,
     )
 
     if df["extracted_at"].isna().any():
@@ -93,126 +164,97 @@ def load_data():
 
         with engine.begin() as connection:
 
-            # Load indicator dimension
-            connection.execute(
-                text("""
-                    INSERT INTO financial.dim_indicator (
-                        series_id,
-                        indicator_name,
-                        category,
-                        unit,
-                        source
-                    )
-                    VALUES (
-                        :series_id,
-                        :indicator_name,
-                        :category,
-                        :unit,
-                        :source
-                    )
-                    ON CONFLICT (series_id)
-                    DO UPDATE SET
-                        indicator_name = EXCLUDED.indicator_name,
-                        category = EXCLUDED.category,
-                        unit = EXCLUDED.unit,
-                        source = EXCLUDED.source
-                """),
+            metadata = MetaData()
+
+            # Read existing PostgreSQL table definitions
+            dim_indicator = Table(
+                "dim_indicator",
+                metadata,
+                schema="financial",
+                autoload_with=connection,
+            )
+
+            dim_date = Table(
+                "dim_date",
+                metadata,
+                schema="financial",
+                autoload_with=connection,
+            )
+
+            fact_observations = Table(
+                "fact_financial_observations",
+                metadata,
+                schema="financial",
+                autoload_with=connection,
+            )
+
+            etl_runs = Table(
+                "etl_runs",
+                metadata,
+                schema="financial",
+                autoload_with=connection,
+            )
+
+            # Bulk load indicator dimension
+            bulk_upsert(
+                connection,
+                dim_indicator,
                 indicators.to_dict("records"),
+                conflict_columns=["series_id"],
+                update_columns=[
+                    "indicator_name",
+                    "category",
+                    "unit",
+                    "source",
+                ],
             )
 
             logger.info("Indicator dimension loaded")
 
-            # Load calendar dimension
-            connection.execute(
-                text("""
-                    INSERT INTO financial.dim_date (
-                        date,
-                        year,
-                        quarter,
-                        month,
-                        day_of_week
-                    )
-                    VALUES (
-                        :date,
-                        :year,
-                        :quarter,
-                        :month,
-                        :day_of_week
-                    )
-                    ON CONFLICT (date) DO NOTHING
-                """),
+            # Bulk load calendar dimension
+            bulk_upsert(
+                connection,
+                dim_date,
                 dates.to_dict("records"),
+                conflict_columns=["date"],
             )
 
             logger.info("Calendar dimension loaded")
 
-            # Load observations in batches
-            records = facts.to_dict("records")
-            batch_size = 1000
-
-            for start in range(0, len(records), batch_size):
-
-                batch = records[start:start + batch_size]
-
-                connection.execute(
-                    text("""
-                        INSERT INTO
-                            financial.fact_financial_observations
-                            AS existing (
-                                series_id,
-                                date,
-                                value,
-                                extracted_at
-                            )
-                        VALUES (
-                            :series_id,
-                            :date,
-                            :value,
-                            :extracted_at
-                        )
-                        ON CONFLICT (series_id, date)
-                        DO UPDATE SET
-                            value = EXCLUDED.value,
-                            extracted_at = EXCLUDED.extracted_at
-                        WHERE EXCLUDED.extracted_at >=
-                            existing.extracted_at
-                    """),
-                    batch,
-                )
-
-                logger.info(
-                    "Processed %s of %s observations",
-                    min(start + batch_size, len(records)),
-                    len(records),
-                )
-
-            # Record successful ETL execution
-            connection.execute(
-                text("""
-                    INSERT INTO financial.etl_runs (
-                        raw_records,
-                        clean_records,
-                        records_removed,
-                        retention_pct,
-                        status
-                    )
-                    VALUES (
-                        :raw_records,
-                        :clean_records,
-                        :records_removed,
-                        :retention_pct,
-                        'SUCCESS'
-                    )
-                """),
-                {
-                    "raw_records": report["total_raw_records"],
-                    "clean_records": report["total_clean_records"],
-                    "records_removed": report["records_removed"],
-                    "retention_pct": report["record_retention_pct"],
-                },
+            # Bulk load financial observations
+            bulk_upsert(
+                connection,
+                fact_observations,
+                facts.to_dict("records"),
+                conflict_columns=["series_id", "date"],
+                update_columns=[
+                    "value",
+                    "extracted_at",
+                ],
+                protect_timestamp=True,
             )
 
+            logger.info("Financial observations loaded")
+
+            # Record successful pipeline execution
+            connection.execute(
+                insert(etl_runs).values(
+                    raw_records=report["total_raw_records"],
+                    clean_records=report["total_clean_records"],
+                    records_removed=report["records_removed"],
+                    retention_pct=report["record_retention_pct"],
+                    status="SUCCESS",
+                )
+            )
+
+        duration = time.monotonic() - start_time
+
         logger.info("Database load completed successfully")
+
+        logger.info(
+            "Database loading time: %.2f seconds",
+            duration,
+        )
 
     except Exception:
         logger.exception("Database load failed")
@@ -224,3 +266,5 @@ def load_data():
 
 if __name__ == "__main__":
     load_data()
+
+
