@@ -782,9 +782,19 @@ elif page == "Pipeline Health":
 
     pipeline = load_data("pipeline")
 
-    if not pipeline.empty:
+    successful_runs = pipeline.loc[
+        pipeline["status"] == "SUCCESS"
+    ]
 
-        last_run = pipeline.iloc[0]
+    if not pipeline.empty:
+        st.caption(
+            f"Latest pipeline status: "
+            f"{pipeline.iloc[0]['status']}"
+        )
+
+    if not successful_runs.empty:
+
+        last_run = successful_runs.iloc[0]
 
         st.subheader("Latest Recorded ETL Run")
 

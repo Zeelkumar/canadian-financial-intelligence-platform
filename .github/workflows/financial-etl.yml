@@ -1,0 +1,61 @@
+
+name: Canadian Financial ETL Pipeline
+
+on:
+  schedule:
+    - cron: "30 23 * * *"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: financial-etl
+  cancel-in-progress: false
+
+jobs:
+  financial-etl:
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 30
+
+    env:
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Run data quality tests
+        run: python -m pytest tests/ -v
+
+      - name: Execute financial ETL pipeline
+        env:
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        run: python -m src.etl.pipeline
+
+      - name: Upload data quality report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: financial-data-quality-report
+          path: data/processed/data_quality_report.json
+          retention-days: 14
