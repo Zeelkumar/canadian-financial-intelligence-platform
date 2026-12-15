@@ -221,3 +221,29 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+# Virtual environments
+.venv/
+.venv-1/
+.venv*/
+
+# Credentials
+.env
+.streamlit/secrets.toml
+
+# Generated data
+data/raw/*
+data/processed/*
+
+# Logs
+logs/*.log
+
+# Cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# macOS
+.DS_Store
+
