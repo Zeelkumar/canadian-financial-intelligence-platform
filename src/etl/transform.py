@@ -3,6 +3,7 @@ import json
 import logging
 from pathlib import Path
 from datetime import datetime, timezone
+from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
@@ -48,7 +49,18 @@ SERIES_METADATA = {
 }
 
 
-# Logging configuration
+REQUIRED_COLUMNS = [
+    "date",
+    "series_id",
+    "indicator",
+    "category",
+    "value",
+    "unit",
+    "source",
+    "extracted_at",
+]
+
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
@@ -61,8 +73,22 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+def check_required_columns(df):
+    """Ensure the dataset contains all required fields."""
+
+    missing = set(REQUIRED_COLUMNS) - set(df.columns)
+
+    if missing:
+        raise ValueError(
+            f"Required columns are missing: {sorted(missing)}"
+        )
+
+
 def transform_series(series_id):
     """Convert a raw JSON series into structured records."""
+
+    if series_id not in SERIES_METADATA:
+        raise ValueError(f"Unknown series: {series_id}")
 
     file_path = RAW_DIR / f"{series_id}.json"
 
@@ -74,15 +100,62 @@ def transform_series(series_id):
     with file_path.open("r", encoding="utf-8") as file:
         payload = json.load(file)
 
+    if not isinstance(payload, dict):
+        raise ValueError(f"Invalid raw payload: {series_id}")
+
     observations = payload.get("observations", [])
     metadata = SERIES_METADATA[series_id]
     extraction = payload.get("extraction_metadata", {})
+
+    if not isinstance(observations, list) or not observations:
+        raise ValueError(f"No records found for {series_id}")
+
+    if not isinstance(extraction, dict):
+        raise ValueError(
+            f"Invalid extraction metadata: {series_id}"
+        )
+
+    if extraction.get("series_id") != series_id:
+        raise ValueError(
+            f"Extraction series mismatch: {series_id}"
+        )
+
+    if extraction.get("record_count") != len(observations):
+        raise ValueError(
+            f"Raw record count mismatch: {series_id}"
+        )
+
+    if extraction.get("source") != "Bank of Canada":
+        raise ValueError(
+            f"Invalid data source: {series_id}"
+        )
+
+    extracted_at = pd.to_datetime(
+        extraction.get("extracted_at"),
+        errors="coerce",
+        utc=True,
+    )
+
+    if pd.isna(extracted_at):
+        raise ValueError(
+            f"Invalid extraction timestamp: {series_id}"
+        )
 
     records = []
 
     for observation in observations:
 
+        if not isinstance(observation, dict):
+            raise ValueError(
+                f"Invalid observation: {series_id}"
+            )
+
         series_value = observation.get(series_id) or {}
+
+        if not isinstance(series_value, dict):
+            raise ValueError(
+                f"Invalid series value: {series_id}"
+            )
 
         records.append({
             "date": observation.get("d"),
@@ -92,13 +165,8 @@ def transform_series(series_id):
             "value": series_value.get("v"),
             "unit": metadata["unit"],
             "source": "Bank of Canada",
-            "extracted_at": extraction.get("extracted_at"),
+            "extracted_at": extracted_at,
         })
-
-    if not records:
-        raise ValueError(
-            f"No records found for {series_id}"
-        )
 
     df = pd.DataFrame(records)
 
@@ -111,18 +179,64 @@ def transform_series(series_id):
     return df
 
 
+def validate_metadata(df):
+    """Check financial metadata against configured indicators."""
+
+    metadata_columns = [
+        "series_id",
+        "indicator",
+        "category",
+        "unit",
+        "source",
+    ]
+
+    if df[metadata_columns].isna().any().any():
+        raise ValueError("Required metadata contains nulls")
+
+    unknown = set(df["series_id"]) - set(SERIES_METADATA)
+
+    if unknown:
+        raise ValueError(
+            f"Unknown financial indicators: {sorted(unknown)}"
+        )
+
+    for series_id, group in df.groupby("series_id"):
+
+        expected = SERIES_METADATA[series_id]
+
+        for column in ["indicator", "category", "unit"]:
+
+            if not group[column].eq(expected[column]).all():
+                raise ValueError(
+                    f"Metadata mismatch: {series_id}, {column}"
+                )
+
+    if not df["source"].eq("Bank of Canada").all():
+        raise ValueError("Unexpected financial data source")
+
+
 def clean_data(df):
-    """Clean data and capture quality metrics."""
+    """Clean observations and reconcile quality metrics."""
+
+    check_required_columns(df)
+
+    if df.empty:
+        raise ValueError("Raw dataset is empty")
+
+    df = df.copy()
 
     report = {
         "total_raw_records": int(len(df))
     }
 
+    validate_metadata(df)
+
     # Standardize data types
     df["date"] = pd.to_datetime(
         df["date"],
+        format="%Y-%m-%d",
         errors="coerce",
-    )
+    ).dt.normalize()
 
     df["value"] = pd.to_numeric(
         df["value"],
@@ -136,9 +250,16 @@ def clean_data(df):
 
     df["extracted_at"] = pd.to_datetime(
         df["extracted_at"],
+        format="mixed",
         errors="coerce",
         utc=True,
     )
+
+    # Reject invalid extraction metadata
+    if df["extracted_at"].isna().any():
+        raise ValueError(
+            "Invalid extraction timestamps detected"
+        )
 
     # Remove invalid dates
     report["invalid_dates"] = int(
@@ -166,7 +287,7 @@ def clean_data(df):
 
     df = df.loc[~invalid_fx].copy()
 
-    # Identify conflicting duplicate observations
+    # Reject conflicting duplicate observations
     conflicting = (
         df.groupby(["date", "series_id"])["value"]
         .nunique()
@@ -178,23 +299,26 @@ def clean_data(df):
             "Conflicting values found for duplicate observations"
         )
 
-    # Remove identical observation duplicates
+    # Retain the most recent extraction for identical values
     report["duplicate_records"] = int(
-        df.duplicated(
-            subset=["date", "series_id"]
-        ).sum()
+        df.duplicated(["date", "series_id"]).sum()
+    )
+
+    df = df.sort_values(
+        "extracted_at",
+        kind="stable",
     )
 
     df = df.drop_duplicates(
-        subset=["date", "series_id"]
+        subset=["date", "series_id"],
+        keep="last",
     ).copy()
 
-    # Sort records
     df = df.sort_values(
         ["series_id", "date"]
     ).reset_index(drop=True)
 
-    # Generate final quality metrics
+    # Final quality metrics
     report["total_clean_records"] = int(len(df))
 
     report["records_removed"] = (
@@ -207,31 +331,36 @@ def clean_data(df):
         2,
     )
 
+    # Reconcile all rejected records
+    rejected_records = sum([
+        report["invalid_dates"],
+        report["missing_or_invalid_values"],
+        report["invalid_exchange_rates"],
+        report["duplicate_records"],
+    ])
+
+    if rejected_records != report["records_removed"]:
+        raise ValueError(
+            "Data quality reconciliation failed"
+        )
+
+    report["reconciliation_status"] = "PASSED"
+
     return df, report
 
 
 def validate_data(df):
     """Validate the final dataset before saving."""
 
+    check_required_columns(df)
+
     if df.empty:
         raise ValueError("Clean dataset is empty")
 
-    required_columns = {
-        "date",
-        "series_id",
-        "indicator",
-        "category",
-        "value",
-        "unit",
-        "source",
-        "extracted_at",
-    }
-
-    if not required_columns.issubset(df.columns):
-        raise ValueError("Required columns are missing")
-
-    if df[["date", "series_id", "value"]].isna().any().any():
+    if df[REQUIRED_COLUMNS].isna().any().any():
         raise ValueError("Required fields contain nulls")
+
+    validate_metadata(df)
 
     if df.duplicated(["date", "series_id"]).any():
         raise ValueError("Duplicate observations remain")
@@ -239,10 +368,90 @@ def validate_data(df):
     if set(df["series_id"]) != set(SERIES_METADATA):
         raise ValueError("One or more indicators are missing")
 
-    if (df["date"] > pd.Timestamp.today().normalize()).any():
+    if not np.isfinite(df["value"]).all():
+        raise ValueError("Non-finite financial values detected")
+
+    invalid_fx = (
+        (df["category"] == "Currency Markets")
+        & (df["value"] <= 0)
+    )
+
+    if invalid_fx.any():
+        raise ValueError("Invalid exchange rates remain")
+
+    today = pd.Timestamp.now(tz="UTC").normalize()
+    today = today.tz_localize(None)
+
+    if (df["date"] > today).any():
         raise ValueError("Future observation dates detected")
 
     logger.info("All validation checks passed")
+
+
+def save_processed_outputs(df, report):
+    """Prepare and safely replace processed output files."""
+
+    PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+
+    output_path = PROCESSED_DIR / "financial_data.csv"
+    report_path = PROCESSED_DIR / "data_quality_report.json"
+
+    csv_temp = None
+    report_temp = None
+
+    try:
+        output_df = df.copy()
+
+        output_df["date"] = (
+            output_df["date"].dt.strftime("%Y-%m-%d")
+        )
+
+        output_df["extracted_at"] = (
+            output_df["extracted_at"]
+            .map(lambda value: value.isoformat())
+        )
+
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            newline="",
+            dir=PROCESSED_DIR,
+            suffix=".tmp",
+            delete=False,
+        ) as file:
+
+            csv_temp = Path(file.name)
+
+            output_df.to_csv(file, index=False)
+
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=PROCESSED_DIR,
+            suffix=".tmp",
+            delete=False,
+        ) as file:
+
+            report_temp = Path(file.name)
+
+            json.dump(
+                report,
+                file,
+                indent=4,
+                allow_nan=False,
+            )
+
+        csv_temp.replace(output_path)
+        report_temp.replace(report_path)
+
+    finally:
+        for temp_path in [csv_temp, report_temp]:
+
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+
+    logger.info("Dataset saved to %s", output_path)
+    logger.info("Quality report saved to %s", report_path)
 
 
 def run_transformation():
@@ -264,7 +473,6 @@ def run_transformation():
 
     validate_data(clean_df)
 
-    # Add metadata to the quality report
     quality_report["generated_at"] = (
         datetime.now(timezone.utc).isoformat()
     )
@@ -283,26 +491,10 @@ def run_transformation():
         )
     }
 
-    # Save clean dataset
-    output_path = PROCESSED_DIR / "financial_data.csv"
-
-    clean_df.to_csv(
-        output_path,
-        index=False,
-        date_format="%Y-%m-%d",
+    save_processed_outputs(
+        clean_df,
+        quality_report,
     )
-
-    # Preserve full extraction timestamps
-    clean_df["date"] = clean_df["date"].dt.strftime("%Y-%m-%d")
-    clean_df.to_csv(output_path, index=False)
-
-    # Save quality report
-    report_path = (
-        PROCESSED_DIR / "data_quality_report.json"
-    )
-
-    with report_path.open("w", encoding="utf-8") as file:
-        json.dump(quality_report, file, indent=4)
 
     logger.info(
         "Raw records: %s",
@@ -319,8 +511,6 @@ def run_transformation():
         quality_report["record_retention_pct"],
     )
 
-    logger.info("Dataset saved to %s", output_path)
-    logger.info("Quality report saved to %s", report_path)
     logger.info("Transformation completed successfully")
 
 
