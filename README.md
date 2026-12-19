@@ -1,77 +1,67 @@
+
 # Canadian Financial Intelligence Platform
 
-End-to-end financial analytics platform for monitoring
-Canadian monetary policy, foreign exchange markets,
-government bond yields and historical financial risk.
+[![Live Dashboard](https://img.shields.io/badge/Live_Dashboard-Streamlit-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](https://zeelkumar-financial-intelligence.streamlit.app/)
 
-**[Live Dashboard](https://zeelkumar-financial-intelligence.streamlit.app/)**
-| **[Data Validation](VALIDATION.md)**
-| **[Metric Dictionary](MEASURES.md)**
-| **[Project Runbook](RUNBOOK.md)**
+[![Continuous Integration](https://github.com/Zeelkumar/canadian-financial-intelligence-platform/actions/workflows/financial-ci.yml/badge.svg)](https://github.com/Zeelkumar/canadian-financial-intelligence-platform/actions/workflows/financial-ci.yml)
+[![Automated ETL](https://github.com/Zeelkumar/canadian-financial-intelligence-platform/actions/workflows/financial-etl.yml/badge.svg)](https://github.com/Zeelkumar/canadian-financial-intelligence-platform/actions/workflows/financial-etl.yml)
+![License](https://img.shields.io/badge/License-MIT-green)
+
+[Live Dashboard](https://zeelkumar-financial-intelligence.streamlit.app/) · [Data Validation](VALIDATION.md) · [Metric Dictionary](MEASURES.md) · [Project Runbook](RUNBOOK.md)
 
 **Developed by Zeelkumar Patel**
 
-Python | PostgreSQL | SQL | Supabase | Streamlit | Plotly |
-Docker | GitHub Actions
-
-![Executive financial dashboard](assets/executive-overview.png)
+Python · PostgreSQL · SQL · Supabase · Streamlit · Plotly · Docker · GitHub Actions
 
 ## Project Overview
 
-Financial analysts need reliable historical data to
-understand interest-rate movements, currency exposure
-and borrowing conditions.
+An end-to-end financial intelligence platform designed to monitor Canadian monetary policy, foreign exchange markets, government bond yields and historical financial risk.
 
-I built an automated ETL and analytics platform that
-extracts official Bank of Canada financial observations,
-validates data quality, loads a PostgreSQL warehouse and
-presents financial insights through an interactive
-Streamlit dashboard.
+The platform automatically extracts official Bank of Canada financial data, performs transformation and validation, loads a cloud-hosted PostgreSQL data warehouse and delivers interactive financial analytics through a Streamlit dashboard.
 
-The platform separates data ingestion, transformation,
-storage, analytical calculations and reporting.
+![Executive Financial Dashboard](assets/executive-overview.png)
 
-## Project Highlights
+## Project at a Glance
 
 | Metric | Result |
 |---|---:|
 | Validated financial observations | 12,513 |
-| Historical coverage | 2017-2026 |
+| Historical coverage | 2017–2026 |
 | Financial indicators | 5 |
 | Recorded data retention | 100% |
 | Analytical SQL views | 7 |
 | Interactive dashboard pages | 5 |
-| Scheduled ETL frequency | Daily |
+| ETL automation | Daily |
 | Database integration environment | PostgreSQL 16 |
 
-These results represent the recorded historical snapshot
-ending December 15, 2026. The live dashboard may contain
-newer observations.
+These metrics represent the validated historical snapshot ending December 15, 2026. The live dashboard may contain newer observations.
 
-## Financial Findings and Business Implications
+## Business Objectives
 
-### 1. Monetary policy and borrowing conditions
+- Monitor Canadian interest rates and monetary policy changes.
+- Analyze historical foreign exchange movements.
+- Compare currency volatility and historical exposure.
+- Examine government bond yields and borrowing conditions.
+- Automate financial data collection and reporting.
+- Maintain reliable, validated and reproducible analytical data.
 
-The Canadian policy rate ranged from 0.25% to 5.00%
-during the analyzed period.
+## Key Financial Findings
 
-Observed rate movements included:
+### 1. Monetary Policy and Borrowing Conditions
 
-- A combined increase of 475 basis points during 2022-2023.
-- A combined decrease of 275 basis points during 2024-2025.
-- A latest recorded policy rate of 2.75% on December 14, 2026.
+The Canadian policy rate ranged from 0.25% to 5.00% during the analyzed period.
 
-These changes provide historical context for borrowing
-costs, financial planning and interest-rate scenario
-analysis.
+- Combined increase of 475 basis points during 2022–2023.
+- Combined decrease of 275 basis points during 2024–2025.
+- Recorded policy rate of 2.75% on December 14, 2026.
 
-![Monetary policy analysis](assets/monetary-policy.png)
+**Business relevance:** Provides historical context for borrowing conditions, financial planning and interest-rate scenario analysis.
 
-### 2. Currency performance and foreign exchange exposure
+![Monetary Policy Dashboard](assets/monetary-policy.png)
 
-The Canadian dollar weakened against all three foreign
-currencies between the matched starting and ending
-observation dates.
+### 2. Foreign Exchange Performance
+
+The Canadian dollar weakened against all three analyzed foreign currencies between the matched starting and ending observation dates.
 
 | Currency pair | Starting rate | Ending rate | Quote change |
 |---|---:|---:|---:|
@@ -79,39 +69,29 @@ observation dates.
 | EUR/CAD | 1.3973 | 1.5505 | +10.96% |
 | GBP/CAD | 1.6459 | 1.8508 | +12.45% |
 
-Comparison period: January 3, 2017 to December 15, 2026.
+Comparison period: January 3, 2017 – December 15, 2026.
 
-The changes represent CAD per unit of foreign currency.
-This analysis supports monitoring of historical currency
-exposure for businesses with international revenue
-or expenses.
+Exchange rates represent CAD per unit of foreign currency.
 
-### 3. Historical currency volatility
+**Business relevance:** Supports historical currency exposure analysis for organizations with international revenue or expenses.
 
-GBP/CAD exhibited the highest annualized historical
-volatility among the three analyzed currency pairs.
+### 3. Historical Currency Volatility
 
-| Currency pair | Full-period volatility | Peak rolling volatility |
+| Currency pair | Full-period annualized volatility | Peak rolling volatility |
 |---|---:|---:|
 | GBP/CAD | 6.85% | 16.28% |
 | EUR/CAD | 5.96% | 13.97% |
 | USD/CAD | 5.83% | 13.52% |
 
-GBP/CAD volatility was approximately 17.6% higher
-than USD/CAD over the comparable historical period.
+GBP/CAD exhibited the highest historical volatility, approximately 17.6% higher than USD/CAD over the comparable observation period.
 
-The full-period comparison uses 2,482 matched-date
-log returns per currency. Rolling volatility uses
-30 observed returns and a 252-trading-day annualization
-assumption.
+The analysis uses 2,482 matched-date log returns per currency. Rolling volatility is calculated using 30 observed returns and a 252-trading-day annualization assumption.
 
-![Currency market and volatility analysis](assets/currency-markets.png)
+![Currency Markets Dashboard](assets/currency-markets.png)
 
-### 4. Government bond yield and policy rate relationship
+### 4. Government Bond Yield and Policy Rate Relationship
 
-Using 2,480 matched observations, the historical
-10-year government bond yield minus policy rate spread
-had the following characteristics:
+Analysis of 2,480 matched financial observations produced the following historical results:
 
 | Metric | Result |
 |---|---:|
@@ -121,18 +101,11 @@ had the following characteristics:
 | Negative spread frequency | 32.74% |
 | Latest matched spread | 80 bps |
 
-On December 14, 2026, the recorded 10-year government
-bond yield was 3.55%, compared with a policy rate
-of 2.75%.
+On December 14, 2026, the recorded 10-year government bond yield was 3.55%, compared with a policy rate of 2.75%.
 
-The spread provides context for the relationship
-between longer-term government borrowing yields
-and short-term monetary policy.
+This measures the difference between the 10-year government bond yield and the policy rate. It is not a conventional government bond yield-curve spread.
 
-It is not a conventional government bond yield-curve
-spread.
-
-![Historical financial analysis](assets/historical-analysis.png)
+![Historical Analysis Dashboard](assets/historical-analysis.png)
 
 ## Data Architecture
 
@@ -152,11 +125,11 @@ flowchart TD
     L[Scheduled GitHub Actions] --> B
 ```
 
+The architecture separates data ingestion, transformation, validation, storage, analytical calculations and presentation.
+
 ## Database Design
 
-The PostgreSQL warehouse uses a dimensional model
-with two dimensions, one financial observations fact
-table and a separate ETL audit table.
+The PostgreSQL warehouse uses dimensional modeling with two dimension tables, one financial observations fact table and a separate ETL audit table.
 
 ```mermaid
 erDiagram
@@ -198,100 +171,120 @@ erDiagram
     }
 ```
 
-The fact table uses a composite primary key consisting
-of the financial series identifier and observation date.
+The financial fact table uses a composite primary key consisting of the financial series identifier and observation date.
 
-Batch upserts preserve observation uniqueness and prevent
-older extraction timestamps from overwriting newer records.
+Batch upserts preserve observation uniqueness and prevent older extraction timestamps from overwriting newer records.
 
-## SQL Analytics Layer
+## Advanced SQL Analytics
 
-| SQL view | Analytical purpose |
+| Analytical view | Purpose |
 |---|---|
-| vw_financial_overview | Fact and dimension integration |
-| vw_latest_indicators | Latest values and freshness |
-| vw_daily_changes | Absolute, percentage and basis-point changes |
-| vw_rolling_averages | Complete 30- and 90-observation moving averages |
-| vw_monthly_summary | Monthly financial statistics |
-| vw_currency_volatility | Log returns and annualized rolling volatility |
-| vw_annual_comparison | Historical annual financial comparisons |
+| `vw_financial_overview` | Financial fact and dimension integration |
+| `vw_latest_indicators` | Latest financial values and data freshness |
+| `vw_daily_changes` | Absolute, percentage and basis-point changes |
+| `vw_rolling_averages` | Complete 30- and 90-observation moving averages |
+| `vw_monthly_summary` | Monthly financial statistics |
+| `vw_currency_volatility` | Log returns and annualized rolling volatility |
+| `vw_annual_comparison` | Historical annual financial comparisons |
 
-SQL techniques include common table expressions, window
-functions, ROW_NUMBER, LAG, rolling aggregations,
-conditional calculations and sample standard deviation.
+SQL techniques demonstrated:
 
-Reproducible business queries are available in
-[sql/insights.sql](sql/insights.sql).
+- Common table expressions (CTEs)
+- Window functions
+- ROW_NUMBER and LAG
+- Rolling aggregations
+- Conditional calculations
+- Historical trend analysis
+- Sample standard deviation
+- Dimensional data modeling
+
+Reproducible analytical queries are available in [sql/insights.sql](sql/insights.sql).
 
 ## Interactive Dashboard
 
-| Page | Business purpose |
+| Dashboard page | Business purpose |
 |---|---|
 | Executive Overview | Monitor latest financial indicators and historical trends |
-| Monetary Policy | Analyze observed rate movements and bond-policy spreads |
-| Currency Markets | Compare exchange rates, moving averages and volatility |
+| Monetary Policy | Analyze interest-rate movements and bond-policy spreads |
+| Currency Markets | Compare exchange rates and historical volatility |
 | Historical Analysis | Explore monthly and annual financial trends |
-| Pipeline Health | Monitor data quality, freshness and ETL execution history |
+| Pipeline Health | Monitor ETL execution, data quality and freshness |
 
-The dashboard supports date selection, currency
-selection, cached queries and CSV downloads.
+The dashboard supports interactive date selection, currency selection, cached database queries and CSV downloads.
 
-![Pipeline health and data quality monitoring](assets/pipeline-health.png)
+[Explore the Live Dashboard](https://zeelkumar-financial-intelligence.streamlit.app/)
 
 ## Data Quality and Reliability
 
-The recorded historical dataset contains 12,513
-validated observations with 100% record retention.
-
-| Indicator | Records | Weekday coverage |
+| Financial indicator | Validated records | Weekday coverage |
 |---|---:|---:|
 | USD/CAD | 2,483 | 95.61% |
 | EUR/CAD | 2,483 | 95.61% |
 | GBP/CAD | 2,483 | 95.61% |
 | Policy interest rate | 2,582 | 99.46% |
 | 10-year government bond yield | 2,482 | 95.61% |
+| **Total** | **12,513** | — |
 
-All five indicators passed the recorded historical
-coverage assessment.
+The recorded historical dataset achieved 100% record retention during validation, and all five indicators passed the historical coverage assessment.
 
-Validation includes:
+Validation procedures include:
 
-- HTTP response and JSON structure checks
+- API response and JSON structure validation
 - Missing and invalid financial values
-- Metadata and timestamp validation
-- Duplicate and conflicting observation detection
-- Historical coverage and freshness checks
-- Processed dataset and quality report reconciliation
+- Metadata and timestamp checks
+- Duplicate and conflicting observations
+- Data freshness and historical coverage
+- Record reconciliation
 - Transactional loading and foreign key constraints
 
-Weekday coverage does not exclude all official
-financial holidays and should not be interpreted
-as exact publication completeness.
+Weekday coverage does not exclude all official financial holidays and should not be interpreted as exact publication completeness.
 
-See [VALIDATION.md](VALIDATION.md) for documented
-validation procedures and limitations.
+![Pipeline Health and Data Quality](assets/pipeline-health.png)
 
-## Automated Testing and CI/CD
+See [VALIDATION.md](VALIDATION.md) for detailed validation results and limitations.
 
-The automated test suite covers:
+## ETL Automation and Continuous Integration
+
+The project implements two separate GitHub Actions workflows:
+
+| Workflow | Purpose |
+|---|---|
+| Financial ETL | Scheduled daily data extraction, validation and database loading |
+| Financial CI | Automated code validation and database integration testing |
+
+The automated ETL workflow runs daily at 23:30 UTC and uploads a data quality report.
+
+Continuous integration uses an isolated PostgreSQL 16 environment without accessing production credentials.
+
+Automated testing covers:
 
 - API extraction and failure handling
-- Transformation and record reconciliation
+- Transformation and reconciliation
 - Historical coverage and freshness
-- Database load validation
-- PostgreSQL financial calculation accuracy
-- Idempotent upserts and transaction rollback
+- Database loading
+- Financial calculation accuracy
+- Idempotent upserts
+- Transaction rollback
 - Pipeline orchestration
-- ETL execution monitoring
-
-A separate continuous integration workflow uses an
-isolated PostgreSQL 16 service to test code changes
-without accessing production credentials.
-
-The scheduled ETL workflow runs daily at 23:30 UTC
-and uploads a data quality report.
+- ETL monitoring
 
 [View GitHub Actions](https://github.com/Zeelkumar/canadian-financial-intelligence-platform/actions)
+
+## Technical Implementation
+
+| Area | Technology |
+|---|---|
+| Data source | Bank of Canada Valet API |
+| Programming | Python, pandas |
+| Database | PostgreSQL, Supabase |
+| Data engineering | Automated ETL pipelines |
+| Data modeling | Facts and dimensions |
+| Analytical processing | Advanced SQL |
+| Visualization | Streamlit, Plotly |
+| Automated testing | pytest |
+| Integration testing | Docker, PostgreSQL 16 |
+| CI/CD | GitHub Actions |
+| Deployment | Streamlit Community Cloud |
 
 ## Reproduce the Project
 
@@ -299,7 +292,6 @@ Clone the repository:
 
 ```bash
 git clone https://github.com/Zeelkumar/canadian-financial-intelligence-platform.git
-
 cd canadian-financial-intelligence-platform
 ```
 
@@ -307,9 +299,7 @@ Configure the Python environment:
 
 ```bash
 python3.11 -m venv .venv
-
 source .venv/bin/activate
-
 python -m pip install --require-hashes -r requirements.txt
 ```
 
@@ -319,9 +309,7 @@ Run offline tests:
 python -m pytest -q
 ```
 
-For PostgreSQL integration tests, local Docker
-configuration and complete ETL reproduction, see
-[RUNBOOK.md](RUNBOOK.md).
+For database setup, environment configuration, Docker integration testing and full ETL reproduction, follow [RUNBOOK.md](RUNBOOK.md).
 
 ## Repository Structure
 
@@ -348,53 +336,39 @@ canadian-financial-intelligence-platform/
 └── README.md
 ```
 
-## Technical Skills Demonstrated
-
-- Advanced SQL and PostgreSQL
-- Dimensional data modelling
-- Python and pandas
-- REST API integration
-- ETL pipeline development
-- Data quality engineering
-- Financial trend and risk analytics
-- Streamlit and Plotly reporting
-- Cloud database integration using Supabase
-- Docker-based integration testing
-- GitHub Actions CI/CD
-- Reproducible dependency management
-
-## Documentation
+## Project Documentation
 
 | Document | Purpose |
 |---|---|
-| [VALIDATION.md](VALIDATION.md) | Data quality checks, testing and analytical limitations |
+| [VALIDATION.md](VALIDATION.md) | Data quality, automated testing and limitations |
 | [MEASURES.md](MEASURES.md) | Financial and operational metric definitions |
-| [RUNBOOK.md](RUNBOOK.md) | Installation, reproduction and troubleshooting |
-| [sql/insights.sql](sql/insights.sql) | Reproducible financial findings |
+| [RUNBOOK.md](RUNBOOK.md) | Setup, reproduction and troubleshooting |
+| [sql/insights.sql](sql/insights.sql) | Reproducible financial analysis |
+| [GitHub Actions](https://github.com/Zeelkumar/canadian-financial-intelligence-platform/actions) | Automation and testing history |
 
 ## Data Source and Limitations
 
-Financial observations are sourced from the
-[Bank of Canada Valet API](https://www.bankofcanada.ca/valet/docs).
+Financial observations are sourced from the official [Bank of Canada Valet API](https://www.bankofcanada.ca/valet/docs).
 
-Historical observations may be revised by the source.
-Currency volatility is based on historical returns,
-not future risk predictions. Financial relationships
-are descriptive and do not establish causation.
+Historical observations may be revised by the source. Historical volatility does not predict future financial risk. Observed relationships are descriptive and do not establish causation.
 
-The screenshots illustrate the dashboard interface and
-may represent an earlier captured data snapshot.
+Dashboard screenshots may represent earlier data snapshots than the live application.
 
-This project is intended for educational and analytical
-purposes.
+This platform is intended for educational, analytical and portfolio demonstration purposes.
 
 ## Author
 
 **Zeelkumar Patel**
 
-- GitHub: [Zeelkumar](https://github.com/Zeelkumar)
-- LinkedIn: [Zeelkumar Patel](https://www.linkedin.com/in/zeelkumar-patel-zp11113138/)
+Computer Engineering | Master of Data Analytics
+
+- [GitHub Portfolio](https://github.com/Zeelkumar)
+- [LinkedIn](https://www.linkedin.com/in/zeelkumar-patel-zp11113138/)
 
 ## License
 
 MIT License. See [LICENSE](LICENSE).
+
+---
+
+Developed as an independent portfolio project demonstrating financial analytics, data engineering, advanced SQL, automated ETL and business intelligence.
