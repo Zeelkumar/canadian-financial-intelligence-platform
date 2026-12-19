@@ -33,6 +33,22 @@ def get_engine():
             f"Missing environment variables: {', '.join(missing)}"
         )
 
+    host = os.getenv("DB_HOST")
+
+    sslmode = os.getenv("DB_SSLMODE", "require")
+
+    if sslmode not in {
+        "require", "verify-ca", "verify-full", "disable"
+    }:
+        raise ValueError("Unsupported database SSL mode")
+
+    if sslmode == "disable" and host not in {
+        "localhost", "127.0.0.1", "::1"
+    }:
+        raise ValueError(
+            "SSL can only be disabled for a local database"
+        )
+
     database_url = URL.create(
         drivername="postgresql+psycopg2",
         username=os.getenv("DB_USER"),
@@ -40,7 +56,7 @@ def get_engine():
         host=os.getenv("DB_HOST"),
         port=int(os.getenv("DB_PORT", "5432")),
         database=os.getenv("DB_NAME"),
-        query={"sslmode": "require"},
+        query={"sslmode": sslmode},
     )
 
     return create_engine(

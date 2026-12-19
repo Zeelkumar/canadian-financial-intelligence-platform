@@ -1,6 +1,6 @@
-
 import logging
 import time
+from datetime import datetime, timezone
 
 from sqlalchemy import text
 
@@ -18,7 +18,12 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-def record_failed_run():
+def record_failed_run(
+    started_at=None,
+    duration_seconds=None,
+    failure_stage=None,
+    error_type=None,
+):
     """Record unsuccessful pipeline executions."""
 
     engine = None
@@ -27,43 +32,108 @@ def record_failed_run():
         engine = get_engine()
 
         with engine.begin() as connection:
+
             connection.execute(
                 text("""
-                    INSERT INTO financial.etl_runs (status)
-                    VALUES ('FAILED')
-                """)
+                    INSERT INTO financial.etl_runs (
+                        status,
+                        started_at,
+                        duration_seconds,
+                        failure_stage,
+                        error_type
+                    )
+                    VALUES (
+                        'FAILED',
+                        :started_at,
+                        :duration_seconds,
+                        :failure_stage,
+                        :error_type
+                    )
+                """),
+                {
+                    "started_at": started_at,
+                    "duration_seconds": duration_seconds,
+                    "failure_stage": failure_stage,
+                    "error_type": error_type,
+                },
             )
 
+        logger.info("Failed execution recorded")
+
     except Exception:
-        logger.exception("Unable to record failed execution")
+        logger.exception(
+            "Unable to record failed execution"
+        )
 
     finally:
         if engine is not None:
-            engine.dispose()
+            try:
+                engine.dispose()
+            except Exception:
+                logger.exception(
+                    "Unable to dispose audit database engine"
+                )
 
 
 def run_pipeline():
-    """Execute the complete financial ETL pipeline."""
+    """Execute the complete monitored financial ETL pipeline."""
 
     start_time = time.monotonic()
+    started_at = datetime.now(timezone.utc)
+
+    stage = "INITIALIZATION"
 
     logger.info("=" * 50)
     logger.info("CANADIAN FINANCIAL ETL PIPELINE")
     logger.info("=" * 50)
 
     try:
+
+        stage = "EXTRACTION"
+
         logger.info("STAGE 1: DATA EXTRACTION")
+
         run_extraction()
 
+        stage = "TRANSFORMATION"
+
         logger.info("STAGE 2: DATA TRANSFORMATION")
+
         run_transformation()
 
-        logger.info("STAGE 3: DATABASE LOADING")
-        load_data()
+        stage = "LOADING"
 
-    except Exception:
-        logger.exception("ETL pipeline failed")
-        record_failed_run()
+        logger.info("STAGE 3: DATABASE LOADING")
+
+        load_data(
+            started_at=started_at,
+            started_monotonic=start_time,
+        )
+
+    except Exception as exc:
+
+        logger.exception(
+            "ETL pipeline failed during %s",
+            stage,
+        )
+
+        try:
+
+            record_failed_run(
+                started_at=started_at,
+                duration_seconds=round(
+                    time.monotonic() - start_time,
+                    3,
+                ),
+                failure_stage=stage,
+                error_type=type(exc).__name__,
+            )
+
+        except Exception:
+            logger.exception(
+                "Failure auditing encountered an error"
+            )
+
         raise
 
     duration = time.monotonic() - start_time

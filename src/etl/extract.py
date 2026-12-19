@@ -3,6 +3,7 @@ import json
 import logging
 from pathlib import Path
 from datetime import datetime, timezone
+from tempfile import NamedTemporaryFile
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -31,7 +32,6 @@ SERIES = {
 }
 
 
-# Logging configuration
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(message)s",
@@ -65,8 +65,102 @@ def create_session():
     return session
 
 
+def validate_payload(payload, series_id):
+    """Validate the API response before saving raw data."""
+
+    if not isinstance(payload, dict):
+        raise ValueError(
+            f"Invalid JSON structure for {series_id}"
+        )
+
+    observations = payload.get("observations")
+
+    if not isinstance(observations, list) or not observations:
+        raise ValueError(
+            f"No valid observations list for {series_id}"
+        )
+
+    matching_records = 0
+
+    for observation in observations:
+
+        if not isinstance(observation, dict):
+            raise ValueError(
+                f"Invalid observation structure for {series_id}"
+            )
+
+        if not isinstance(observation.get("d"), str):
+            raise ValueError(
+                f"Missing observation date for {series_id}"
+            )
+
+        if series_id not in observation:
+            continue
+
+        series_value = observation[series_id]
+
+        if not isinstance(series_value, dict):
+            raise ValueError(
+                f"Invalid series value structure for {series_id}"
+            )
+
+        if "v" not in series_value:
+            raise ValueError(
+                f"Missing value field for {series_id}"
+            )
+
+        matching_records += 1
+
+    if matching_records == 0:
+        raise ValueError(
+            f"Expected series {series_id} not found"
+        )
+
+    return observations
+
+
+def save_payload(payload, output_file):
+    """Write JSON safely without replacing valid data on failure."""
+
+    output_file.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    temp_path = None
+
+    try:
+        with NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=output_file.parent,
+            suffix=".tmp",
+            delete=False,
+        ) as file:
+
+            temp_path = Path(file.name)
+
+            json.dump(
+                payload,
+                file,
+                indent=2,
+                allow_nan=False,
+            )
+
+        temp_path.replace(output_file)
+
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
 def extract_series(session, series_id):
     """Extract historical data for one financial indicator."""
+
+    if series_id not in SERIES:
+        raise ValueError(
+            f"Unknown financial series: {series_id}"
+        )
 
     url = f"{BASE_URL}/observations/{series_id}/json"
 
@@ -75,33 +169,40 @@ def extract_series(session, series_id):
     response = session.get(
         url,
         params={"start_date": START_DATE},
-        timeout=60,
+        timeout=(10, 60),
     )
 
     response.raise_for_status()
 
-    payload = response.json()
-    observations = payload.get("observations", [])
+    try:
+        payload = response.json()
 
-    if not observations:
-        raise ValueError(f"No observations for {series_id}")
+    except ValueError as exc:
+        raise ValueError(
+            f"Invalid JSON response for {series_id}"
+        ) from exc
 
-    # Preserve source and extraction details
+    observations = validate_payload(
+        payload,
+        series_id,
+    )
+
     payload["extraction_metadata"] = {
         "source": "Bank of Canada",
         "series_id": series_id,
         "source_url": response.url,
-        "extracted_at": datetime.now(timezone.utc).isoformat(),
+        "extracted_at": datetime.now(
+            timezone.utc
+        ).isoformat(),
         "record_count": len(observations),
     }
 
     output_file = RAW_DIR / f"{series_id}.json"
-    temp_file = output_file.with_suffix(".tmp")
 
-    with temp_file.open("w", encoding="utf-8") as file:
-        json.dump(payload, file, indent=2)
-
-    temp_file.replace(output_file)
+    save_payload(
+        payload,
+        output_file,
+    )
 
     logger.info(
         "Saved %s records to %s",
@@ -126,7 +227,8 @@ def run_extraction():
 
             try:
                 total_records += extract_series(
-                    session, series_id
+                    session,
+                    series_id,
                 )
 
             except Exception:
@@ -137,14 +239,19 @@ def run_extraction():
 
                 failed_series.append(series_id)
 
-    logger.info("Total records extracted: %s", total_records)
+    logger.info(
+        "Total records extracted: %s",
+        total_records,
+    )
 
     if failed_series:
         raise RuntimeError(
             f"Failed series: {', '.join(failed_series)}"
         )
 
-    logger.info("Extraction completed successfully")
+    logger.info(
+        "Extraction completed successfully"
+    )
 
 
 if __name__ == "__main__":

@@ -53,3 +53,16 @@ CREATE TABLE IF NOT EXISTS financial.etl_runs (
 CREATE INDEX IF NOT EXISTS idx_financial_date
 ON financial.fact_financial_observations(date);
 
+
+
+-- ETL monitoring enhancements
+ALTER TABLE financial.etl_runs
+    ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ,
+    ADD COLUMN IF NOT EXISTS duration_seconds NUMERIC(12, 3),
+    ADD COLUMN IF NOT EXISTS failure_stage VARCHAR(30),
+    ADD COLUMN IF NOT EXISTS error_type VARCHAR(100),
+    ADD COLUMN IF NOT EXISTS attempted_fact_rows INTEGER,
+    ADD COLUMN IF NOT EXISTS affected_fact_rows INTEGER,
+    ADD COLUMN IF NOT EXISTS skipped_fact_rows INTEGER,
+    ADD COLUMN IF NOT EXISTS records_by_indicator JSONB,
+    ADD COLUMN IF NOT EXISTS coverage_status VARCHAR(20);

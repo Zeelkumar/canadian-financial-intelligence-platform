@@ -50,7 +50,17 @@ SELECT
     value,
     unit,
     source,
-    extracted_at
+    extracted_at,
+
+    CURRENT_DATE - date AS days_since_observation,
+
+    CASE
+        WHEN date > CURRENT_DATE THEN 'Invalid future date'
+        WHEN CURRENT_DATE - date > 10 THEN 'Stale'
+        WHEN CURRENT_DATE - date > 5 THEN 'Warning'
+        ELSE 'Current'
+    END AS freshness_status
+
 FROM ranked_data
 WHERE row_num = 1;
 
@@ -94,7 +104,17 @@ SELECT
             (value - previous_value) * 100,
             2
         )
-    END AS change_basis_points
+    END AS change_basis_points,
+
+    date - previous_date AS observation_gap_days,
+
+    CASE
+        WHEN category <> 'Currency Markets' THEN NULL
+        WHEN previous_value IS NULL THEN NULL
+        WHEN value > previous_value THEN 'CAD weakened'
+        WHEN value < previous_value THEN 'CAD strengthened'
+        ELSE 'Unchanged'
+    END AS cad_direction
 
 FROM previous_values;
 
@@ -103,6 +123,35 @@ FROM previous_values;
 -- 30 and 90 observation moving averages
 
 CREATE OR REPLACE VIEW financial.vw_rolling_averages AS
+WITH rolling_data AS (
+    SELECT
+        date,
+        series_id,
+        indicator_name,
+        category,
+        unit,
+        value,
+
+        AVG(value) OVER w30 AS average_30,
+        AVG(value) OVER w90 AS average_90,
+
+        COUNT(value) OVER w30 AS count_30,
+        COUNT(value) OVER w90 AS count_90
+
+    FROM financial.vw_financial_overview
+
+    WINDOW
+        w30 AS (
+            PARTITION BY series_id
+            ORDER BY date
+            ROWS BETWEEN 29 PRECEDING AND CURRENT ROW
+        ),
+        w90 AS (
+            PARTITION BY series_id
+            ORDER BY date
+            ROWS BETWEEN 89 PRECEDING AND CURRENT ROW
+        )
+)
 SELECT
     date,
     series_id,
@@ -111,34 +160,20 @@ SELECT
     unit,
     value,
 
-    ROUND(
-        AVG(value) OVER (
-            PARTITION BY series_id
-            ORDER BY date
-            ROWS BETWEEN 29 PRECEDING
-            AND CURRENT ROW
-        ),
-        6
-    ) AS moving_avg_30,
+    CASE
+        WHEN count_30 = 30
+        THEN ROUND(average_30, 6)
+    END AS moving_avg_30,
 
-    ROUND(
-        AVG(value) OVER (
-            PARTITION BY series_id
-            ORDER BY date
-            ROWS BETWEEN 89 PRECEDING
-            AND CURRENT ROW
-        ),
-        6
-    ) AS moving_avg_90,
+    CASE
+        WHEN count_90 = 90
+        THEN ROUND(average_90, 6)
+    END AS moving_avg_90,
 
-    COUNT(*) OVER (
-        PARTITION BY series_id
-        ORDER BY date
-        ROWS BETWEEN 29 PRECEDING
-        AND CURRENT ROW
-    ) AS window_count_30
+    count_30 AS window_count_30,
+    count_90 AS window_count_90
 
-FROM financial.vw_financial_overview;
+FROM rolling_data;
 
 
 -- 5. MONTHLY FINANCIAL SUMMARY
@@ -162,7 +197,17 @@ SELECT
     ROUND(MAX(value), 6) AS maximum_value,
 
     ROUND(STDDEV_SAMP(value), 6)
-        AS standard_deviation
+        AS standard_deviation,
+
+    MIN(date) AS first_observation_date,
+    MAX(date) AS last_observation_date,
+
+    CASE
+        WHEN DATE_TRUNC('month', date)::date
+             >= DATE_TRUNC('month', CURRENT_DATE)::date
+        THEN 'Partial month'
+        ELSE 'Historical month'
+    END AS month_status
 
 FROM financial.vw_financial_overview
 
@@ -193,7 +238,12 @@ WITH currency_returns AS (
                 ),
                 0
             )
-        ) AS log_return
+        ) AS log_return,
+
+        LAG(date) OVER (
+            PARTITION BY series_id
+            ORDER BY date
+        ) AS previous_date
 
     FROM financial.vw_financial_overview
     WHERE category = 'Currency Markets'
@@ -233,7 +283,11 @@ SELECT
         (rolling_volatility * SQRT(252) * 100)::NUMERIC,
         4
     )
-END AS annualized_volatility_pct
+END AS annualized_volatility_pct,
+
+    return_count AS rolling_return_count,
+
+    date - previous_date AS observation_gap_days
 
 FROM rolling_risk;
 
@@ -289,6 +343,7 @@ SELECT
     *,
     CASE
         WHEN previous_year = year - 1
+         AND year < EXTRACT(YEAR FROM CURRENT_DATE)
         THEN ROUND(
             annual_average - previous_year_average,
             6
@@ -297,6 +352,7 @@ SELECT
 
     CASE
         WHEN previous_year = year - 1
+         AND year < EXTRACT(YEAR FROM CURRENT_DATE)
         THEN ROUND(
             100.0 *
             (annual_average - previous_year_average)

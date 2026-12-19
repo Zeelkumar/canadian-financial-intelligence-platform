@@ -49,7 +49,7 @@ QUERIES = {
     "pipeline": """
         SELECT *
         FROM financial.etl_runs
-        ORDER BY run_timestamp DESC
+        ORDER BY run_timestamp DESC, run_id DESC
     """,
 
     "warehouse_summary": """
@@ -90,6 +90,8 @@ def fetch_data(engine, query_name):
         "date",
         "month_start",
         "previous_date",
+        "first_observation_date",
+        "last_observation_date",
     ]:
         if column in df.columns:
             df[column] = pd.to_datetime(df[column])

@@ -74,11 +74,22 @@ def database_engine():
 
 
 @st.cache_data(ttl=600, show_spinner=False)
-def load_data(query_name):
+def cached_query(query_name):
     return fetch_data(
         database_engine(),
         query_name,
     )
+
+
+def load_data(query_name):
+    try:
+        return cached_query(query_name)
+    except Exception:
+        st.error(
+            "Financial data could not be retrieved. "
+            "Please refresh and try again."
+        )
+        st.stop()
 
 
 try:
@@ -165,7 +176,7 @@ with st.sidebar:
     )
 
 
-if len(date_range) != 2:
+if not isinstance(date_range, (tuple, list)) or len(date_range) != 2:
     st.info("Please select a start and end date.")
     st.stop()
 
@@ -181,6 +192,14 @@ def filter_dates(df, column="date"):
 
 
 filtered = filter_dates(overview)
+
+if filtered.empty and page != "Pipeline Health":
+    st.info(
+        "No financial observations are available "
+        "for the selected date range. "
+        "Please select a different period."
+    )
+    st.stop()
 
 
 # --------------------------------------------------
@@ -258,6 +277,23 @@ def metric_for_series(series_id, label):
     st.caption(
         f"As of {row['date']:%b %d, %Y}"
     )
+
+    today = (
+        pd.Timestamp.now(tz="UTC")
+        .tz_localize(None)
+        .normalize()
+    )
+
+    age = (
+        today - pd.Timestamp(row["date"]).normalize()
+    ).days
+
+    if age < 0:
+        st.error("Invalid future observation")
+    elif age > 10:
+        st.error(f"Stale data: {age} days old")
+    elif age > 5:
+        st.warning(f"Data is {age} days old")
 
 
 def download_table(data, filename):
@@ -453,7 +489,7 @@ elif page == "Monetary Policy":
         x="date",
         y="change_basis_points",
         color="direction",
-        title="Historical Policy Rate Decisions",
+        title="Observed Policy Rate Changes",
         color_discrete_map={
             "Rate Increase": "#D65A6F",
             "Rate Decrease": "#159A80",
@@ -620,11 +656,23 @@ elif page == "Currency Markets":
 
         display_chart(fig)
 
+    st.caption(
+        "Exchange rates are quoted as CAD per unit "
+        "of foreign currency. A rising exchange rate "
+        "indicates a weaker Canadian dollar against "
+        "the selected currency; a falling rate "
+        "indicates a stronger Canadian dollar."
+    )
+
     st.info(
         "Volatility measures historical exchange-rate "
         "variability using 30 observed returns and "
         "a 252-trading-day annualization assumption. "
-        "It is not a forecast of future risk."
+        "Returns compare consecutive available observations, "
+        "which may be separated by weekends or holidays. "
+        "Moving averages require complete 30- and "
+        "90-observation windows. "
+        "Volatility is not a forecast of future risk."
     )
 
     st.subheader("Currency Risk Dataset")
@@ -726,7 +774,9 @@ elif page == "Historical Analysis":
         "Annual and monthly summaries use complete "
         "available periods, not exact daily filter "
         "boundaries. Partial-year results are not "
-        "directly comparable to full-year results."
+        "directly comparable to full-year results. "
+        "Historical period labels do not guarantee that "
+        "every expected observation was published."
     )
 
     st.subheader("Annual Financial Summary")
@@ -786,6 +836,49 @@ elif page == "Pipeline Health":
         pipeline["status"] == "SUCCESS"
     ]
 
+    failed_runs = pipeline.loc[
+        pipeline["status"] == "FAILED"
+    ]
+
+    if not pipeline.empty:
+
+        m1, m2, m3 = st.columns(3)
+
+        m1.metric(
+            "Recorded ETL Runs",
+            len(pipeline),
+        )
+
+        m2.metric(
+            "Failed ETL Runs",
+            len(failed_runs),
+        )
+
+        m3.metric(
+            "Recorded Success Rate",
+            f"{len(successful_runs) / len(pipeline) * 100:.1f}%",
+        )
+
+        st.caption(
+            "Success rate is calculated from recorded "
+            "audit executions, not all attempted workflows."
+        )
+
+        latest_run = pipeline.iloc[0]
+
+        if latest_run["status"] == "FAILED":
+
+            stage = latest_run.get("failure_stage")
+            error = latest_run.get("error_type")
+
+            stage = stage if pd.notna(stage) else "Not recorded"
+            error = error if pd.notna(error) else "Not recorded"
+
+            st.error(
+                f"Latest recorded run failed. "
+                f"Stage: {stage}. Error type: {error}."
+            )
+
     if not pipeline.empty:
         st.caption(
             f"Latest pipeline status: "
@@ -825,6 +918,103 @@ elif page == "Pipeline Health":
             f"Last recorded run: {last_run['run_timestamp']}"
         )
 
+    if not successful_runs.empty:
+
+        last_run = successful_runs.iloc[0]
+
+        st.subheader("Latest Load Performance")
+
+        def audit_metric(key, suffix=""):
+
+            value = last_run.get(key)
+
+            if value is None or pd.isna(value):
+                return "N/A"
+
+            if key == "duration_seconds":
+                return f"{float(value):.2f}{suffix}"
+
+            return f"{int(value):,}{suffix}"
+
+        l1, l2, l3, l4 = st.columns(4)
+
+        l1.metric(
+            "Duration Before Commit",
+            audit_metric("duration_seconds", "s"),
+        )
+
+        l2.metric(
+            "Rows Submitted",
+            audit_metric("attempted_fact_rows"),
+        )
+
+        l3.metric(
+            "Rows Affected",
+            audit_metric("affected_fact_rows"),
+        )
+
+        l4.metric(
+            "Rows Skipped",
+            audit_metric("skipped_fact_rows"),
+        )
+
+        coverage_status = last_run.get("coverage_status")
+
+        if pd.notna(coverage_status):
+            st.caption(
+                f"Historical coverage status: {coverage_status}"
+            )
+
+        st.caption(
+            "Affected rows include inserts and updates. "
+            "Skipped rows include observations whose "
+            "extraction timestamps are not newer."
+        )
+
+    if "duration_seconds" in pipeline.columns:
+
+        performance = pipeline.copy()
+
+        performance["duration_seconds"] = pd.to_numeric(
+            performance["duration_seconds"],
+            errors="coerce",
+        )
+
+        performance["run_timestamp"] = pd.to_datetime(
+            performance["run_timestamp"],
+            utc=True,
+        )
+
+        performance = performance.dropna(
+            subset=["duration_seconds", "run_timestamp"]
+        ).sort_values("run_timestamp")
+
+        if not performance.empty:
+
+            fig = px.scatter(
+                performance,
+                x="run_timestamp",
+                y="duration_seconds",
+                color="status",
+                title="ETL Execution Duration",
+                color_discrete_map={
+                    "SUCCESS": "#159A80",
+                    "FAILED": "#D65A6F",
+                },
+                labels={
+                    "run_timestamp": "Execution date",
+                    "duration_seconds": "Duration (seconds)",
+                },
+            )
+
+            display_chart(fig)
+
+        else:
+            st.info(
+                "Execution duration history will appear "
+                "after monitored pipeline runs."
+            )
+
     coverage = (
         overview.groupby("indicator_name")
         .agg(
@@ -850,6 +1040,30 @@ elif page == "Pipeline Health":
 
     display_chart(fig)
 
+    today = (
+        pd.Timestamp.now(tz="UTC")
+        .tz_localize(None)
+        .normalize()
+    )
+
+    coverage["days_since_latest"] = (
+        today - pd.to_datetime(coverage["last_date"])
+    ).dt.days
+
+    def freshness_status(age):
+        if age < 0:
+            return "Invalid future date"
+        if age > 10:
+            return "Stale"
+        if age > 5:
+            return "Warning"
+        return "Current"
+
+    coverage["freshness_status"] = (
+        coverage["days_since_latest"]
+        .apply(freshness_status)
+    )
+
     st.subheader("Source Data Freshness")
 
     st.dataframe(
@@ -867,9 +1081,11 @@ elif page == "Pipeline Health":
     )
 
     st.caption(
-        "The current audit table records successful loads. "
-        "Failed-run auditing will be added in the "
-        "automation stage."
+        "The audit table records successful loads and "
+        "failed executions when database access is available. "
+        "Older records may not contain newer monitoring "
+        "metrics. Freshness thresholds are operational "
+        "heuristics rather than official publication rules."
     )
 
     download_table(
