@@ -247,3 +247,6 @@ __pycache__/
 # macOS
 .DS_Store
 
+
+# Local dashboard screenshot utility
+/capture_dashboard.py
