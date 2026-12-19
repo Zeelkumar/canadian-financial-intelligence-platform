@@ -39,7 +39,10 @@ def record_failed_run():
 
     finally:
         if engine is not None:
-            engine.dispose()
+            try:
+                engine.dispose()
+            except Exception:
+                logger.exception("Unable to dispose audit database engine")
 
 
 def run_pipeline():
@@ -63,7 +66,11 @@ def run_pipeline():
 
     except Exception:
         logger.exception("ETL pipeline failed")
-        record_failed_run()
+        try:
+            record_failed_run()
+        except Exception:
+            logger.exception("Failure auditing encountered an error")
+
         raise
 
     duration = time.monotonic() - start_time
