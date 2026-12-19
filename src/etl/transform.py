@@ -7,7 +7,7 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
-
+from src.etl.quality import assess_coverage, enforce_coverage
 
 # Project paths
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -472,6 +472,12 @@ def run_transformation():
     clean_df, quality_report = clean_data(combined_df)
 
     validate_data(clean_df)
+        # Validate historical coverage and data freshness
+    coverage_report = assess_coverage(clean_df)
+
+    enforce_coverage(coverage_report)
+
+    quality_report["historical_coverage"] = coverage_report
 
     quality_report["generated_at"] = (
         datetime.now(timezone.utc).isoformat()
