@@ -10,6 +10,7 @@ from sqlalchemy import MetaData, Table
 from sqlalchemy.dialects.postgresql import insert
 
 from src.database.connection import get_engine
+from src.etl.load_validation import validate_load_inputs
 
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -33,12 +34,18 @@ def bulk_upsert(
     update_columns=None,
     protect_timestamp=False,
 ):
-    """Execute efficient multi-row PostgreSQL inserts."""
+    """Execute batch upserts and report affected records."""
 
     if not records:
-        return
+        return {
+            "attempted": 0,
+            "affected": 0,
+            "skipped": 0,
+        }
 
     total = len(records)
+    affected = 0
+    rowcount_available = True
 
     for start in range(0, total, BATCH_SIZE):
 
@@ -60,7 +67,7 @@ def bulk_upsert(
                     set_=updates,
                     where=(
                         statement.excluded.extracted_at
-                        >= table.c.extracted_at
+                        > table.c.extracted_at
                     ),
                 )
 
@@ -77,7 +84,12 @@ def bulk_upsert(
                 index_elements=conflict_columns,
             )
 
-        connection.execute(statement)
+        result = connection.execute(statement)
+
+        if result.rowcount is None or result.rowcount < 0:
+            rowcount_available = False
+        else:
+            affected += result.rowcount
 
         logger.info(
             "%s: Processed %s of %s records",
@@ -85,6 +97,20 @@ def bulk_upsert(
             min(start + BATCH_SIZE, total),
             total,
         )
+
+    stats = {
+        "attempted": total,
+        "affected": affected if rowcount_available else None,
+        "skipped": total - affected if rowcount_available else None,
+    }
+
+    logger.info(
+        "%s load statistics: %s",
+        table.name,
+        stats,
+    )
+
+    return stats
 
 
 def load_data():
@@ -103,18 +129,12 @@ def load_data():
         ).read_text()
     )
 
-    if df.empty:
-        raise ValueError("Financial dataset is empty")
+    df = validate_load_inputs(df, report)
 
-    df["date"] = pd.to_datetime(df["date"])
-
-    df["extracted_at"] = pd.to_datetime(
-        df["extracted_at"],
-        utc=True,
+    logger.info(
+        "Pre-load validation passed for %s observations",
+        len(df),
     )
-
-    if df["extracted_at"].isna().any():
-        raise ValueError("Missing extraction timestamps")
 
     # Prepare indicator dimension
     indicators = (
@@ -143,7 +163,7 @@ def load_data():
     dates["year"] = dates["date"].dt.year
     dates["quarter"] = dates["date"].dt.quarter
     dates["month"] = dates["date"].dt.month
-    dates["day_of_week"] = dates["date"].dt.dayofweek + 1
+    dates["day_of_week"] = dates["date"].dt.day_of_week + 1
     dates["date"] = dates["date"].dt.date
 
     # Prepare financial observations
