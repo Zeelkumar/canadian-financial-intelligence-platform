@@ -2,6 +2,7 @@
 import json
 import logging
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -113,9 +114,18 @@ def bulk_upsert(
     return stats
 
 
-def load_data():
+def load_data(
+    started_at=None,
+    started_monotonic=None,
+):
 
     start_time = time.monotonic()
+
+    if started_at is None:
+        started_at = datetime.now(timezone.utc)
+
+    if started_monotonic is None:
+        started_monotonic = start_time
 
     logger.info("Starting optimized PostgreSQL data load")
 
@@ -242,7 +252,7 @@ def load_data():
             logger.info("Calendar dimension loaded")
 
             # Bulk load financial observations
-            bulk_upsert(
+            fact_stats = bulk_upsert(
                 connection,
                 fact_observations,
                 facts.to_dict("records"),
@@ -264,6 +274,20 @@ def load_data():
                     records_removed=report["records_removed"],
                     retention_pct=report["record_retention_pct"],
                     status="SUCCESS",
+                    started_at=started_at,
+                    duration_seconds=round(
+                        time.monotonic() - started_monotonic,
+                        3,
+                    ),
+                    attempted_fact_rows=fact_stats["attempted"],
+                    affected_fact_rows=fact_stats["affected"],
+                    skipped_fact_rows=fact_stats["skipped"],
+                    records_by_indicator=report[
+                        "records_by_indicator"
+                    ],
+                    coverage_status=report[
+                        "historical_coverage"
+                    ]["status"],
                 )
             )
 

@@ -699,3 +699,107 @@ def test_postgres_transaction_rollback(
 
         assert fact_count == 0
         assert indicator_count == 0
+
+
+# 9. ETL execution monitoring
+
+def test_failed_run_monitoring(db, monkeypatch):
+
+    from unittest.mock import MagicMock
+
+    from src.etl import pipeline
+
+    audit_engine = MagicMock()
+
+    audit_engine.begin.return_value.__enter__.return_value = db
+
+    monkeypatch.setattr(
+        pipeline,
+        "get_engine",
+        lambda: audit_engine,
+    )
+
+    pipeline.record_failed_run(
+        started_at=datetime.now(timezone.utc),
+        duration_seconds=2.500,
+        failure_stage="TRANSFORMATION",
+        error_type="ValueError",
+    )
+
+    result = db.execute(
+        text("""
+            SELECT *
+            FROM financial.etl_runs
+            ORDER BY run_id DESC
+            LIMIT 1
+        """)
+    ).mappings().one()
+
+    assert result["status"] == "FAILED"
+    assert result["failure_stage"] == "TRANSFORMATION"
+    assert result["error_type"] == "ValueError"
+    assert float(result["duration_seconds"]) == 2.5
+    assert result["started_at"] is not None
+
+
+def test_successful_load_monitoring(
+    db, tmp_path, monkeypatch
+):
+
+    import json
+    import time
+
+    from unittest.mock import MagicMock
+
+    from test_load import sample_inputs
+
+    df, report = sample_inputs()
+
+    df.to_csv(
+        tmp_path / "financial_data.csv",
+        index=False,
+    )
+
+    (tmp_path / "data_quality_report.json").write_text(
+        json.dumps(report)
+    )
+
+    audit_engine = MagicMock()
+
+    audit_engine.begin.return_value.__enter__.return_value = db
+
+    monkeypatch.setattr(
+        load,
+        "PROCESSED_DIR",
+        tmp_path,
+    )
+
+    monkeypatch.setattr(
+        load,
+        "get_engine",
+        lambda: audit_engine,
+    )
+
+    load.load_data(
+        started_at=datetime.now(timezone.utc),
+        started_monotonic=time.monotonic(),
+    )
+
+    result = db.execute(
+        text("""
+            SELECT *
+            FROM financial.etl_runs
+            ORDER BY run_id DESC
+            LIMIT 1
+        """)
+    ).mappings().one()
+
+    assert result["status"] == "SUCCESS"
+    assert result["attempted_fact_rows"] == 5
+    assert result["affected_fact_rows"] == 5
+    assert result["skipped_fact_rows"] == 0
+    assert result["coverage_status"] == "PASSED"
+    assert result["records_by_indicator"] == (
+        report["records_by_indicator"]
+    )
+    assert result["duration_seconds"] >= 0
