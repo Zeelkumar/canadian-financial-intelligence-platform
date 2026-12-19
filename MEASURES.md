@@ -420,4 +420,3 @@ the results.
 For detailed validation procedures, see VALIDATION.md.
 
 For reproducibility instructions, see RUNBOOK.md.
-
